@@ -1,0 +1,32 @@
+name: Windows
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: rustup update stable
+      - run: cargo test --locked --manifest-path direct/Cargo.toml
+      - run: cargo build --locked --manifest-path direct/Cargo.toml --example test_bridge
+      - run: npm ci
+        working-directory: desktop-app
+      - run: npx playwright-core install chromium
+        working-directory: desktop-app
+      - run: npm test
+        working-directory: desktop-app
+      - run: cargo install tauri-cli --version 2.13.0 --locked
+      - run: cargo tauri build --bundles nsis
+        working-directory: desktop-app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CompartScreen-Windows-x64
+          if-no-files-found: error
+          path: desktop-app/src-tauri/target/release/bundle/nsis/*-setup.exe
