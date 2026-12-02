@@ -21,7 +21,7 @@ Aplicativo para Windows x64 com chamada de voz, compartilhamento de tela e chat 
 | Rede | Como usar |
 |---|---|
 | <img src="docs/icons/lan.svg" width="20" alt=""> Wi-Fi ou cabo | Usem o IPv4 da rede local do anfitrião. Redes de convidados podem isolar os computadores. |
-| <img src="docs/icons/radmin.png" width="20" alt=""> [Radmin VPN](https://www.radmin-vpn.com/) | Entrem na mesma rede do Radmin. O anfitrião escolhe **Radmin VPN** no CompartScreen. Se a rede já funciona no Minecraft, reaproveitem a mesma. |
+| <img src="docs/icons/radmin.png" width="20" alt=""> [Radmin VPN](https://www.radmin-vpn.com/) | Entrem na mesma rede do Radmin. O anfitrião escolhe **Radmin VPN** no CompartScreen e envia o convite pro amigo. |
 | <img src="docs/icons/hamachi.png" width="20" alt=""> [Hamachi](https://vpn.net/) | Entrem na mesma rede Hamachi. No convite, escolham o IPv4 que aparece no Hamachi do anfitrião. |
 | <img src="docs/icons/tailscale.png" width="20" alt=""> [Tailscale](https://tailscale.com/) | Usem o IPv4 da rede privada. Em grupos, as regras da rede devem permitir conexão entre cada par de participantes. |
 
