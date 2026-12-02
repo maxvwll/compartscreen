@@ -4,7 +4,7 @@
 
 Aplicativo para Windows x64 com chamada de voz, compartilhamento de tela e chat em uma rede privada. Uma pessoa abre a conversa e envia o convite. Os participantes usam apelidos locais. O grupo pode reutilizar a rede Radmin que já usa para jogar.
 
-**[Como testar com amigos](docs/TESTAR.md)** · **[Resultados dos testes](docs/VALIDACAO.md)**
+**[Como testar com amigos](docs/TESTAR.md)**
 
 ## Primeira chamada
 
