@@ -31,3 +31,4 @@ turnserver.conf
 
 node_modules
 **/src-tauri/gen/
+release-assets/

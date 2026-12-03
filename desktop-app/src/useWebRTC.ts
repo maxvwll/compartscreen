@@ -1,3 +1,5 @@
+import { defaultKeys, preference, remember } from "./devices";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useSyncExternalStore } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -17,6 +19,8 @@ import { Peer, Signal } from "./rtc/peer";
 type Phase = "lobby" | "connecting" | "room";
 type State = {
   status: Phase;
+  hotkeyIssues: boolean[];
+  speakingAllowed: boolean;
   code: string;
   self: string;
   members: Member[];
@@ -31,6 +35,7 @@ type State = {
   invites: string[];
   ring: string;
   noise: boolean;
+  noiseApplied: boolean | null;
   mic: boolean;
   muted: boolean;
   ptt: boolean;
@@ -56,6 +61,8 @@ type Wire = {
 };
 const empty = (): State => ({
   status: "lobby",
+  hotkeyIssues: [false, false, false],
+  speakingAllowed: false,
   code: "",
   self: "",
   members: [],
@@ -70,12 +77,17 @@ const empty = (): State => ({
   networks:{}, invites: [],
   ring: "",
   noise: true,
+  noiseApplied: null,
   mic: false,
   muted: false,
   ptt: false,
 });
 export class RoomSession {
   private state = empty();
+  private inputId = preference("input");
+  setHotkeyIssue(action: number, issue: boolean) {
+    this.patch({hotkeyIssues: this.state.hotkeyIssues.map((v,i) => i === action ? issue : v)});
+  }
   private listeners = new Set<() => void>();
   private peers = new Map<string, Peer>();
   private epoch = 0;
@@ -101,7 +113,7 @@ export class RoomSession {
     this.listeners.forEach((f) => f());
   }
   notify = (notice: string) => this.patch({ notice });
-  private post(data: object) {
+  private async post(data: {op: string} & Record<string, unknown>) {
     return invoke<void>("send_event", { data });
   }
   async action(op: string, fields: object = {}) {
@@ -146,6 +158,10 @@ export class RoomSession {
         this.applyMic();
       }),
     );
+    this.handles.push(await listen("screen-stop", () => this.stop()));
+    const errors = await Promise.allSettled(defaultKeys.map((key, action) =>
+      invoke("set_hotkey", {action, shortcut:localStorage.getItem("compartscreen-hotkey-"+action) ?? key})));
+    this.patch({hotkeyIssues: errors.map(result => result.status === "rejected")});
     const settings = await invoke<{ ptt: boolean }>("settings", { ptt: null });
     this.patch({ ptt: settings.ptt, noise: localStorage.getItem("compartscreen-noise") !== "off" });
   }
@@ -206,8 +222,10 @@ export class RoomSession {
       local: null,
       history: [],
       picking: false,
+          speakingAllowed: false,
       sending: false,
       mic: false,
+      noiseApplied: null,
       muted: false,
     });
   }
@@ -321,7 +339,7 @@ export class RoomSession {
       this.micTrack.stop();
       this.micTrack = null;
       this.held = false;
-      this.patch({ mic: false, muted: false });
+      this.patch({ mic: false, muted: false, noiseApplied: null });
       void this.post({ op: "voice", voice: false }).catch(() => {});
       this.peers.forEach((p) => p.sync());
       return;
@@ -331,6 +349,7 @@ export class RoomSession {
     try {
       const media = await navigator.mediaDevices.getUserMedia({
         audio: {
+          deviceId: this.inputId ? {exact:this.inputId} : undefined,
           echoCancellation: true,
           noiseSuppression: this.state.noise,
           autoGainControl: true,
@@ -345,7 +364,7 @@ export class RoomSession {
       if (!t) throw Error("Sem microfone.");
       this.micTrack = t;
       this.held = false;
-      this.patch({ mic: true, muted: false });
+      this.patch({ mic: true, muted: false, noiseApplied: t.getSettings().noiseSuppression ?? null });
       this.applyMic();
       void this.post({ op: "voice", voice: true }).catch((e) =>
         this.notify(explain(e)),
@@ -360,30 +379,39 @@ export class RoomSession {
     t.onended = () => {
         if (this.micTrack === t) {
           this.micTrack = null;
-          this.patch({ mic: false });
+          this.patch({ mic: false, noiseApplied: null });
           void this.post({ op: "voice", voice: false }).catch(() => {});
           this.peers.forEach((p) => p.sync());
         }
       };
   }
+  async setInput(id: string) {
+    await this.configureMic(this.state.noise, id);
+    this.inputId = id;
+    remember("input",id);
+  }
   async setNoise(noise: boolean) {
-    if (this.micPending) throw Error("Aguarde o microfone ligar.");
     if (!navigator.mediaDevices?.getSupportedConstraints().noiseSuppression)
       throw Error("Esta versão do WebView2 não oferece supressão de ruído.");
+    await this.configureMic(noise, this.inputId);
+  }
+  private async configureMic(noise: boolean, deviceId: string) {
+    if (this.micPending) throw Error("Aguarde o microfone ligar.");
     const old = this.micTrack;
     if (old) {
       // Some WebView2 versions can only reconfigure voice processing at capture start.
       const epoch = this.epoch;
       this.micPending = true;
       try {
-        const deviceId = old.getSettings().deviceId;
         const media = await navigator.mediaDevices.getUserMedia({audio:{
           deviceId: deviceId ? {exact: deviceId} : undefined,
           echoCancellation: true, autoGainControl: true, noiseSuppression: {exact: noise}
         }});
         const next = media.getAudioTracks()[0];
+        if (!next) throw Error("Sem microfone.");
         if (epoch !== this.epoch || this.micTrack !== old) { next.stop(); return; }
         this.micTrack = next;
+        this.patch({ noiseApplied: next.getSettings().noiseSuppression ?? null });
         this.watchMic(next);
         this.applyMic();
         old.onended = null;
@@ -394,10 +422,11 @@ export class RoomSession {
     localStorage.setItem("compartscreen-noise", noise ? "on" : "off");
     this.patch({ noise });
   }
+  resetHeld = () => { this.held = false; this.applyMic(); };
   private applyMic() {
-    if (this.micTrack)
-      this.micTrack.enabled =
-        !this.state.muted && (!this.state.ptt || this.held);
+    const enabled = !!this.micTrack && !this.state.muted && (!this.state.ptt || this.held);
+    if (this.micTrack) this.micTrack.enabled = enabled;
+    if (this.state.speakingAllowed !== enabled) this.patch({speakingAllowed: enabled});
   }
   toggleMute() {
     if (this.micTrack) {
@@ -407,7 +436,7 @@ export class RoomSession {
   }
   async setPtt(ptt: boolean) {
     await invoke("settings", { ptt, invite: null });
-    this.held = false;
+    this.resetHeld();
     this.patch({ ptt });
     this.applyMic();
   }
@@ -426,10 +455,17 @@ export class RoomSession {
     this.patch({ picking: true, notice: "" });
     try {
       const stream = await capture(preset);
+      // The Windows picker may minimize the application after choosing a source.
+      void (async () => {
+        const window = getCurrentWindow();
+        if (await window.isMinimized()) await window.unminimize();
+      })().catch(() => {});
       let release = () => {};
       let issue = "";
       if (epoch === this.epoch) {
-        try { release = await attachSound(stream, audio, this.notify); }
+        try { release = await attachSound(stream, audio, notice => {
+          if (epoch === this.epoch) this.notify(notice);
+        }); }
         catch (e) { issue = "Transmitindo somente a imagem. " + explain(e); }
       }
       if (epoch !== this.epoch) {

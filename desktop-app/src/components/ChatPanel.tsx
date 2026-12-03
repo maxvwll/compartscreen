@@ -112,7 +112,7 @@ function Links({
 }
 type Props = {
   self: string;
-  remove: (id: string) => void;
+  remove: (id: string, immediate: boolean) => void;
   history: Entry[];
   sending: boolean;
   hide?: () => void;
@@ -184,7 +184,7 @@ export function ChatPanel({
                 <header>
                   <strong>{e.author}</strong>
                   <time>{clock.format(e.time)}</time>
-                  {e.owner === self && <button className="delete-message" title="Apagar para todos" aria-label="Apagar para todos" onClick={() => remove(e.id)}><Trash2 size={14}/></button>}
+                  {e.owner === self && <button className="delete-message" title="Apagar para todos (Shift + clique para apagar direto)" aria-label="Apagar para todos" onClick={event => remove(e.id, event.shiftKey)}><Trash2 size={14}/></button>}
                 </header>
                 {e.file ? (
                   <Attachment entry={e} report={report} />

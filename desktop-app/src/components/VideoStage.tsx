@@ -1,3 +1,4 @@
+import { routeAudio } from "../devices";
 import { useEffect, useRef, useState } from "react";
 import {
   Expand,
@@ -34,6 +35,9 @@ function Player({
   useEffect(() => {
     const element = video.current!;
     let disposed = false;
+    const updateOutput = () => { if (!self) void routeAudio(element).catch(error => report(String(error))); };
+    updateOutput();
+    window.addEventListener("compartscreen-output", updateOutput);
     element.srcObject = visible ? stream || null : null;
     if (stream && visible)
       element.play().then(
@@ -46,6 +50,7 @@ function Player({
       );
     return () => {
       disposed = true;
+      window.removeEventListener("compartscreen-output", updateOutput);
       element.pause();
       element.srcObject = null;
     };
@@ -73,7 +78,7 @@ function Player({
       <div className="viewport">
         <div
           className="zoom-surface"
-          style={{ width: zoom * 100 + "%", height: zoom * 100 + "%" }}
+          style={{ transform: zoom === 1 ? undefined : `scale(${zoom})` }}
         >
           <video
             ref={video}
@@ -123,7 +128,7 @@ function Player({
         )}
         <span className="spacer" />
         <label className="zoom">
-          <ZoomIn size={14} />
+          <ZoomIn size={14} /> Zoom
           <select
             aria-label="Zoom"
             value={zoom}
@@ -131,7 +136,7 @@ function Player({
           >
             {[1, 1.25, 1.5, 2].map((v) => (
               <option key={v} value={v}>
-                {v}×
+                {v === 1 ? "Ajustar" : `${v * 100}%`}
               </option>
             ))}
           </select>

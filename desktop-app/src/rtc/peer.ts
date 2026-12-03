@@ -1,3 +1,4 @@
+import { routeAudio } from "../devices";
 import { explain, Preset } from "../model";
 import { FilePipe, FileReceipt } from "./files";
 import { preferOpus, stereo, targetRate, tune } from "./media";
@@ -37,7 +38,9 @@ export class Peer {
     private offerer: boolean,
     private cb: Callbacks,
     servers: RTCIceServer[],
+    playIncomingVoice = true,
   ) {
+    window.addEventListener("compartscreen-output", this.onOutput);
     const pc = (this.pc = new RTCPeerConnection({
       iceServers: servers,
       bundlePolicy: "max-bundle",
@@ -53,12 +56,19 @@ export class Peer {
     };
     pc.ontrack = ({ track, transceiver }) => {
       if (pc.getTransceivers().indexOf(transceiver) === 2) {
+        this.voice.muted = !playIncomingVoice;
         this.voice.srcObject = new MediaStream([track]);
-        void this.voice
-          .play()
-          .catch(() =>
-            cb.report("Abra Opções de áudio e clique em Reproduzir vozes."),
-          );
+        void this.updateOutput().catch(error => cb.report(explain(error))).then(() => this.voice.play())
+          .catch(error => {
+            if (this.closed) return;
+            if (error?.name !== "NotAllowedError") {
+              cb.report(explain(error));
+              return;
+            }
+            cb.report("Clique na janela ou pressione uma tecla para ouvir a chamada.");
+            window.addEventListener("click", this.resumeVoice, true);
+            window.addEventListener("keydown", this.resumeVoice, true);
+          });
         return;
       }
       if (!this.media.getTrackById(track.id)) this.media.addTrack(track);
@@ -215,10 +225,25 @@ export class Peer {
       iceServers: servers,
     });
   }
+  private updateOutput() { return this.voice.muted ? Promise.resolve() : routeAudio(this.voice); }
+  private onOutput = () => { void this.updateOutput().catch(error => this.cb.report(explain(error))); };
+  private clearVoiceRetry() {
+    window.removeEventListener("click", this.resumeVoice, true);
+    window.removeEventListener("keydown", this.resumeVoice, true);
+  }
+  private resumeVoice = (event: Event) => {
+    if (!event.isTrusted) return;
+    this.clearVoiceRetry();
+    void this.playVoice().catch(error => {
+      if (!this.closed) this.cb.report(explain(error));
+    });
+  };
   async playVoice() {
     if (this.voice.srcObject) await this.voice.play();
   }
   close() {
+    this.clearVoiceRetry();
+    window.removeEventListener("compartscreen-output", this.onOutput);
     this.voice.pause();
     this.voice.srcObject = null;
     this.closed = true;

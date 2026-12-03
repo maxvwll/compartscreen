@@ -158,7 +158,7 @@ impl Host {
         })
     }
 }
-async fn stun(socket: UdpSocket) {
+pub async fn stun(socket: UdpSocket) {
     let mut b = [0; 1536];
     while let Ok((n, addr)) = socket.recv_from(&mut b).await {
         let std::net::SocketAddr::V4(a) = addr else {

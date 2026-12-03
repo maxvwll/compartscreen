@@ -95,10 +95,19 @@ test(
       await page.addInitScript(() => {
         let i = 0;
         window.__TAURI_INTERNALS__ = {
+          metadata: {currentWindow:{label:"main"}},
           transformCallback: () => ++i,
           unregisterCallback: () => {},
           invoke: async (cmd, args) => {
             if (cmd === "plugin:event|listen") return ++i;
+            if (cmd === "plugin:window|is_minimized") return window.minimized;
+            if (cmd === "plugin:window|unminimize") {window.minimized=false;return;}
+            if (cmd === "set_hotkey") {
+              if (window.simulateBusy && args.action === 0 && args.shortcut === "Ctrl+Shift+M") throw Error("HotKey already registered");
+              window.devHotkeys ??= {};
+              window.devHotkeys[args.action] = args.shortcut;
+              return;
+            }
             if (cmd === "open_session") {
               window.pushEvent = (v) => {
                 if(v.op==="joined" && v.invites?.length){
@@ -114,14 +123,18 @@ test(
             }
             if (cmd === "audio_sources") return [{pid: 42, title: "Jogo de teste"}];
             if (cmd === "open_audio") {
-              if (window.failAudio) throw Error("Fonte indisponível");
-              if (args.pid !== 42) throw Error("PID incorreto");
+              if (window.failAudio || window.failApp && args.pid === 42 || window.failExclusionStart && args.pid === null)
+                throw Error("Fonte indisponível");
+              if (args.pid !== 42 && args.pid !== null) throw Error("PID incorreto");
+              window.audioPid = args.pid;
               window.activeAudio = args.key;
               return;
             }
             if (cmd === "close_audio") { window.activeAudio = null; return; }
             if (cmd === "read_audio") {
               await new Promise(resolve => setTimeout(resolve,20));
+              if (window.failExclusionRead && window.audioPid === null)
+                throw Error("O áudio isolado foi interrompido.");
               const block = new Int16Array(1920);
               for (let i=0;i<960;i++) block[2*i]=block[2*i+1]=8192*Math.sin(2*Math.PI*i/48);
               return block.buffer;
@@ -158,6 +171,7 @@ test(
           return c.captureStream(15);
         };
       });
+
       await page.goto("http://127.0.0.1:" + ui.httpServer.address().port);
       await page.getByLabel("Seu apelido").fill(nick);
       return page;
@@ -205,6 +219,20 @@ test(
     const a = await client("Lia"),
       b = await client("Rui"),
       c = await client("Ana");
+    assert.equal(await a.getByRole("button",{name:/bot/i}).count(),0);
+    await a.getByRole("button", { name: "Configurações" }).click();
+    await a.getByRole("button",{name:"Aparência"}).click();
+    await a.getByLabel("Tema do aplicativo").selectOption("winter");
+    await a.getByLabel(/Efeitos na tela inicial/).check();
+    await a.locator(".sleigh-lane img").waitFor();
+    await a.waitForFunction(()=>document.querySelector(".sleigh-lane img")?.naturalWidth > 0);
+    await a.emulateMedia({reducedMotion:"reduce"});
+    assert.equal(await a.locator(".sleigh-lane").isVisible(),false);
+    await a.getByLabel(/Efeitos na tela inicial/).uncheck();
+    await a.getByLabel("Tema do aplicativo").selectOption("mint");
+    await a.getByRole("button",{name:"Áudio",exact:true}).click();
+    await a.getByText(/Preferência aplicada ao ligar o microfone/).waitFor();
+    await a.getByRole("button", { name: "Fechar", exact: true }).click();
     if (process.env.CAPTURE_DOCS)
       await a.screenshot({ path: "../docs/inicio.png" });
     await a.getByRole("button", { name: "Criar conversa" }).click();
@@ -212,12 +240,25 @@ test(
     await a.getByLabel("Endereço do anfitrião").selectOption({label:"Radmin VPN · 127.0.0.1"});
     const invite = await a.getByLabel("Convite da conversa").inputValue();
     await a.getByRole("button", { name: "Fechar", exact: true }).click();
+    await b.evaluate(() => {
+      const original = HTMLAudioElement.prototype.play;
+      HTMLAudioElement.prototype.play = function () {
+        if (!window.blockedVoice && this.srcObject) {
+          window.blockedVoice = this;
+          return Promise.reject(new DOMException("Gesture required", "NotAllowedError"));
+        }
+        return original.call(this);
+      };
+    });
     for (const p of [b, c]) {
       await p.getByRole("button", { name: "Tenho um convite" }).click();
       await p.getByLabel("Convite ou IP do amigo").fill(invite);
       await p.getByRole("button", { name: "Conectar", exact: true }).click();
       await p.getByRole("button", { name: "Sair da conversa" }).waitFor();
     }
+    await b.getByText("Clique na janela ou pressione uma tecla para ouvir a chamada.").waitFor();
+    await b.keyboard.press("Shift");
+    await b.waitForFunction(() => window.blockedVoice && !window.blockedVoice.paused);
     await a.getByRole("button", { name: "Ligar", exact: true }).click();
     await b.getByRole("button", { name: "Atender" }).click();
     await a.waitForFunction(() =>
@@ -226,10 +267,12 @@ test(
       ),
     );
     assert.equal(await c.evaluate(() => !!window.mic), false);
-    await a.getByLabel("Opções de áudio").click();
+    await a.getByLabel("Configurações").click();
     await a.getByLabel("Suprimir ruído do microfone").click();
+    await a.getByText("Supressão desligada na chamada.").waitFor();
     await a.waitForFunction(() => window.mic.getSettings().noiseSuppression === false);
     await a.getByLabel("Suprimir ruído do microfone").click();
+    await a.getByText("Supressão ativa na chamada.").waitFor();
     await a.waitForFunction(() => window.mic.getSettings().noiseSuppression === true);
     await a.getByRole("button", {name: "Fechar",exact:true}).click();
     await a
@@ -240,7 +283,7 @@ test(
     if (process.env.CAPTURE_DOCS)
       await a.screenshot({ path: "../docs/conversa.png" });
     assert.equal(await b.getByLabel("Apagar para todos").count(),0);
-    await a.getByLabel("Apagar para todos").click();
+    await a.getByLabel("Apagar para todos").click({modifiers:["Shift"]});
     await c.getByText("Todo mundo pronto para a partida?").waitFor({state:"detached"});
     await a.getByRole("button", { name: "Transmitir tela" }).click();
     assert.equal(await a.getByLabel("Som da transmissão").inputValue(),"none");
@@ -269,6 +312,7 @@ test(
       items.items.add(new File([blob],"survival.png",{type:"image/png"}));
       window.dispatchEvent(new ClipboardEvent("paste",{clipboardData:items}));
     });
+    await a.getByRole("button",{name:"Enviar anexo"}).click();
     const image = b.getByRole("button",{name:"Ampliar survival.png"});
     await image.waitFor();
     assert.equal(await image.count(),1);
@@ -285,7 +329,7 @@ test(
     await viewer.waitFor({state:"detached"});
     await image.click(); await b.keyboard.press("Escape");
     await viewer.waitFor({state:"detached"});
-    await a.getByLabel("Apagar para todos").click();
+    await a.getByLabel("Apagar para todos").click({modifiers:["Shift"]});
     await image.waitFor({state:"detached"});
     await c.getByLabel("Ampliar survival.png").waitFor({state:"detached"});
     await a.locator("input[type=file]").setInputFiles({
@@ -293,15 +337,27 @@ test(
       mimeType: "text/plain",
       buffer: Buffer.from("compartscreen"),
     });
+    await a.getByRole("button",{name:"Enviar anexo"}).click();
     await b.getByRole("button", { name: /teste.txt/ }).waitFor();
     await a.getByRole("button", { name: "Parar tela" }).click();
     await a.waitForFunction(() => window.activeAudio === null);
-    await a.evaluate(() => {window.failAudio=true;});
+    await a.evaluate(() => {window.failExclusionStart = true;});
     await a.getByRole("button",{name:"Transmitir tela"}).click();
-    await a.getByLabel("Som da transmissão").selectOption("apps");
-    await a.getByLabel("Jogo de teste").check();
+    await a.getByLabel("Som da transmissão").selectOption("exceptCall");
     await a.getByRole("button",{name:"Escolher tela ou janela"}).click();
     await a.getByText(/Transmitindo somente a imagem/).waitFor();
+    await a.getByText("CompartScreen está transmitindo sua tela").waitFor();
+    await a.getByRole("button",{name:"Parar tela"}).click();
+    await a.getByText("CompartScreen está transmitindo sua tela").waitFor({state:"detached"});
+    await a.evaluate(() => { window.failExclusionStart = false; });
+    await a.getByRole("button",{name:"Transmitir tela"}).click();
+    await a.getByLabel("Som da transmissão").selectOption("exceptCall");
+    await a.getByRole("button",{name:"Escolher tela ou janela"}).click();
+    await a.getByText("CompartScreen está transmitindo sua tela").waitFor();
+    await a.evaluate(() => { window.failExclusionRead = true; });
+    await a.getByText(/Transmitindo somente a imagem.*áudio isolado foi interrompido/).waitFor();
+    await b.waitForFunction(() => (document.querySelector("video")?.videoWidth || 0) > 0);
+    await a.waitForFunction(() => window.activeAudio === null && window.mic.readyState === "live");
     await a.getByRole("button",{name:"Parar tela"}).click();
     await b.getByRole("button", { name: "Sair da conversa" }).click();
     await b.getByRole("button", { name: "Criar conversa" }).waitFor();

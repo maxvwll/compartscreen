@@ -1,12 +1,16 @@
+import { SettingsPanel } from "./components/SettingsPanel";
+import { preference, remember } from "./devices";
+import { limit } from "./model";
+import { previewable } from "./rtc/files";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   AudioLines,
   Check,
   ChevronRight,
   Copy,
-  Headphones,
   Link2,
   LogOut,
   Maximize,
@@ -19,6 +23,7 @@ import {
   PhoneOff,
   Radio,
   Settings2,
+  Cookie,
   Users,
   X,
 } from "lucide-react";
@@ -44,6 +49,23 @@ function loadProfile(): Profile {
 function App() {
   const { session, state: s } = useWebRTC();
   const [profile, setProfile] = useState(loadProfile);
+  const [version, setVersion] = useState("");
+  const [theme,setTheme] = useState(() => preference("theme") || "mint");
+  const [snow,setSnow] = useState(() => preference("snow") === "on");
+  const [attachment, stageAttachment] = useState<File|null>(null);
+  const [deletion, setDeletion] = useState<string|null>(null);
+  const [preview,setPreview] = useState("");
+  useEffect(() => {
+    if (!attachment || !previewable(attachment.type)) { setPreview(""); return; }
+    const url = URL.createObjectURL(attachment);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  },[attachment]);
+  const stage = (file:File) => {
+    if (s.sending) return;
+    if (file.size > limit) {session.notify("O limite por arquivo é 25 MiB.");return;}
+    stageAttachment(file);
+  };
   const [mode, setMode] = useState<"home" | "join">("home"),
     [address, addr] = useState(""),
     [key, setKey] = useState("");
@@ -65,12 +87,15 @@ function App() {
   const run = (p: Promise<unknown>) =>
     void p.catch((e) => session.notify(explain(e)));
   useEffect(() => {
+    void getVersion().then(setVersion).catch(() => {});
     void session.boot().catch((e) => session.notify(explain(e)));
     return () => session.dispose();
   }, [session]);
   useEffect(() => {
     if (!room) {
       show(null);
+      stageAttachment(null);
+      setDeletion(null);
       select(0);
       setFocus(null);
       theatre(false);
@@ -87,12 +112,12 @@ function App() {
         ?.getAsFile();
       if (f) {
         e.preventDefault();
-        void session.sendFile(f);
+        stage(f);
       }
     };
     window.addEventListener("paste", paste);
     return () => window.removeEventListener("paste", paste);
-  }, [room, session]);
+  }, [room, session, s.sending]);
   function save(p: Profile) {
     const clean = { ...p, nickname: p.nickname.trim() };
     setProfile(clean);
@@ -143,7 +168,7 @@ function App() {
   const circle = (p: Profile) => <Avatar profile={p} />;
   const people = s.members.filter((m) => m.id !== s.self);
   return (
-    <div className="app">
+    <div className="app" data-theme={theme} data-snow={snow}>
       <header className="titlebar">
         <div data-tauri-drag-region className="drag">
           <Brand />
@@ -242,8 +267,8 @@ function App() {
                   : "Chamadas e compartilhamento de tela"}
               </small>
             </div>
-            {room && (
-              <div className="top-actions">
+            <div className="top-actions">
+              {room && <>
                 <button
                   disabled={!people.length && !s.mic}
                   onClick={() =>
@@ -261,21 +286,23 @@ function App() {
                   <MonitorUp />
                   {s.local ? "Parar tela" : "Transmitir tela"}
                 </button>
-                <button
-                  aria-label="Opções de áudio"
-                  title="Opções de áudio"
-                  onClick={() => show("audio")}
-                >
-                  <Headphones />
-                </button>
-              </div>
-            )}
+              </>}
+              <button
+                aria-label="Configurações"
+                onClick={() => show("audio")}
+              >
+                <Settings2 /> Configurações
+              </button>
+            </div>
           </header>
           {!room ? (
             <div className="welcome">
+              {snow && !working && <div className="snow" aria-hidden="true">{Array.from({length:18},(_,i)=>
+                <i key={i} style={{left: ((i*37+4)%100)+"%", animationDelay: -(i*2.3)+"s", animationDuration:(8+i%5)+"s"}}/>)}</div>}
+              {theme === "winter" && snow && !working && <div className="sleigh-lane" aria-hidden="true"><img src="/sleigh.svg" alt="" /></div>}
               <div className="welcome-inner">
                 <div className="app-sign">
-                  <AudioLines size={31} />
+                  {theme === "winter" ? <Cookie size={28}/> : <AudioLines size={31} />}
                 </div>
                 <h2>
                   {working
@@ -289,6 +316,7 @@ function App() {
                     <p>
                       Procurando o outro PC. A tentativa leva até oito segundos.
                     </p>
+                    <div className="skeleton" aria-hidden="true"><i/><i/></div>
                     <button onClick={() => run(session.leave())}>
                       Cancelar
                     </button>
@@ -411,6 +439,11 @@ function App() {
                   </button>
                 </div>
               )}
+              {s.local && (
+                <div className="share-status" role="status">
+                  <MonitorUp size={15} /> CompartScreen está transmitindo sua tela
+                </div>
+              )}
               <div className={"conversation " + (live ? "watch" : "")}>
                 {live && (
                   <VideoStage
@@ -426,12 +459,12 @@ function App() {
                 {(!theater || !live) && (chat || !live) ? (
                   <ChatPanel
                     self={s.self}
-                    remove={id => run(session.action("delete", { id }))}
+                    remove={(id, immediate) => immediate ? run(session.action("delete", {id})) : setDeletion(id)}
                     history={s.history}
                     sending={s.sending}
                     hide={live ? () => setChat(false) : undefined}
                     send={(t) => session.chat(t)}
-                    attach={(f) => void session.sendFile(f)}
+                    attach={stage}
                     report={session.notify}
                   />
                 ) : (
@@ -448,7 +481,7 @@ function App() {
                   {s.mic
                     ? s.muted
                       ? "Microfone mutado"
-                      : "Microfone ativo"
+                      : s.ptt && !s.speakingAllowed ? "PTT · aguardando tecla" : "Microfone ativo"
                     : "Microfone desligado"}
                 </span>
                 {s.mic && (
@@ -537,27 +570,31 @@ function App() {
           </button>
         </Modal>
       )}
-      {dialog === "audio" && room && (
-        <Modal title="Áudio da conversa" close={() => show(null)}>
-          {s.notice && <p role="status">{s.notice}</p>}
-          <label className="check"><input type="checkbox" checked={s.noise}
-            onChange={e => run(session.setNoise(e.target.checked))}/>Suprimir ruído do microfone</label>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={s.ptt}
-              onChange={(e) => run(session.setPtt(e.target.checked))}
-            />
-            Pressionar para falar
-          </label>
-          <p>
-            Segure Ctrl+Shift+Espaço para falar. Ctrl+Shift+M alterna o mute.
-          </p>
-          <button onClick={() => run(session.playVoices())}>
-            Reproduzir vozes
-          </button>
+      {dialog === "audio" && (
+        <Modal title="Configurações" close={() => show(null)}>
+          <SettingsPanel session={session} state={s} version={version}
+            theme={theme} setTheme={value=>{setTheme(value);remember("theme",value);}}
+            snow={snow} setSnow={value=>{setSnow(value);remember("snow",value?"on":"off");}}/>
         </Modal>
       )}
+      {attachment && room && <Modal title="Confirmar anexo" close={()=>stageAttachment(null)}>
+        <p>{attachment.name}</p>
+        {preview && <img className="attachment-preview" src={preview} alt="Prévia do anexo"/>}
+        <div className="settings-tabs">
+          <button onClick={()=>stageAttachment(null)}>Cancelar</button>
+          <button className="accent" disabled={s.sending} onClick={()=>{
+            stageAttachment(null);
+            void session.sendFile(attachment);
+          }}>Enviar anexo</button>
+        </div>
+      </Modal>}
+      {deletion && room && <Modal title="Apagar para todos?" close={()=>setDeletion(null)}>
+        <p>O conteúdo será removido da conversa de quem estiver conectado.</p>
+        <div className="settings-tabs">
+          <button onClick={()=>setDeletion(null)}>Cancelar</button>
+          <button className="stop" onClick={()=>{setDeletion(null);run(session.action("delete",{id:deletion}));}}>Apagar para todos</button>
+        </div>
+      </Modal>}
       {dialog === "profile" && (
         <ProfileModal
           profile={profile}

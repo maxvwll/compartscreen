@@ -29,9 +29,9 @@ button,
   justify-content: center;
   gap: 8px;
   background: var(--field);
-  border: 1px solid #404249;
+  border: 1px solid var(--line);
   border-radius: 6px;
-  color: #e7e8ee;
+  color: var(--text);
   padding: 7px 12px;
   font-weight: 550;
   cursor: pointer;
@@ -39,7 +39,7 @@ button,
 }
 button:hover:not(:disabled),
 .button:hover {
-  background: #393c44;
+  background: var(--hover);
 }
 button:disabled {
   opacity: 0.5;
@@ -51,7 +51,7 @@ textarea:focus-visible,
 select:focus-visible,
 a:focus-visible,
 .button:focus-within {
-  outline: 2px solid #a8afff;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 input:not([type="range"]):not([type="checkbox"]):not([type="file"]),
@@ -59,7 +59,7 @@ select,
 textarea {
   min-width: 0;
   background: var(--field);
-  border: 1px solid #41434b;
+  border: 1px solid var(--line);
   border-radius: 6px;
   color: inherit;
   padding: 8px 10px;
@@ -67,7 +67,7 @@ textarea {
 }
 label {
   font-size: 13px;
-  color: #c7c9d1;
+  color: var(--muted);
 }
 small,
 time {
@@ -85,13 +85,13 @@ time {
 }
 .primary:hover:not(:disabled),
 .send:hover:not(:disabled) {
-  background: #6875ff;
+  background: var(--accent-hover);
 }
 .icon {
   padding: 5px;
   border: 0;
   background: transparent;
-  color: #b3b6c1;
+  color: var(--muted);
 }
 .spacer {
   flex: 1;
@@ -108,7 +108,7 @@ time {
   display: flex;
   align-items: center;
   border-bottom: 1px solid var(--line);
-  background: #202125;
+  background: var(--side);
   user-select: none;
 }
 .drag {
@@ -128,12 +128,12 @@ time {
 }
 .brand-light {
   font-weight: 440;
-  color: #c7c9d4;
+  color: var(--accent-text);
 }
 .mark {
   display: grid;
   place-items: center;
-  color: #acb3ff;
+  color: var(--accent);
   margin-right: 8px;
 }
 .connection {
@@ -181,7 +181,7 @@ time {
 }
 .home-card {
   width: min(410px, 90vw);
-  border: 1px solid #3c3f47;
+  border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--side);
   overflow: hidden;
@@ -219,8 +219,8 @@ time {
 .initials {
   display: inline-grid;
   place-items: center;
-  background: #393c53;
-  color: #d1d4f5;
+  background: var(--tint);
+  color: var(--accent-text);
   font-size: 13px;
   font-weight: 650;
 }
@@ -231,7 +231,7 @@ time {
 .screen-glyph {
   display: grid;
   place-items: center;
-  border: 1px solid #414452;
+  border: 1px solid var(--line);
   background: #2a2c34;
   border-radius: 9px;
   color: #bec3dd;
@@ -248,7 +248,7 @@ time {
   display: flex;
   align-items: center;
   background: var(--field);
-  border: 1px solid #41434b;
+  border: 1px solid var(--line);
   border-radius: 6px;
   padding-left: 10px;
   color: var(--muted);
@@ -391,7 +391,7 @@ time {
 }
 .check input,
 input[type="range"] {
-  accent-color: #828cff;
+  accent-color: var(--accent);
 }
 .actions {
   margin-top: 8px;
@@ -431,7 +431,7 @@ input[type="range"] {
   padding: 2px 6px;
   margin-left: 4px;
   background: var(--field);
-  color: #bcc0ca;
+  color: var(--muted);
   border-radius: 5px;
 }
 .empty-stage {
@@ -471,7 +471,7 @@ input[type="range"] {
 .player {
   display: flex;
   flex-direction: column;
-  background: #101114;
+  background: var(--base);
   border: 1px solid var(--line);
   border-radius: 8px;
   min-width: 0;
@@ -484,15 +484,16 @@ input[type="range"] {
 .player header,
 .player footer {
   padding: 7px 10px;
-  background: #25262b;
+  background: var(--card);
   font-size: 12px;
 }
 .viewport {
   position: relative;
   min-height: 0;
   flex: 1;
-  overflow: auto;
+  overflow: hidden;
 }
+.zoom-surface { width: 100%; height: 100%; transform-origin: center; }
 .zoom-surface video {
   width: 100%;
   height: 100%;
@@ -554,7 +555,7 @@ input[type="range"] {
 }
 .entry.system {
   font-size: 11px;
-  color: #9b9ea6;
+  color: var(--muted);
 }
 .entry header {
   display: flex;
@@ -569,12 +570,12 @@ input[type="range"] {
   margin-top: 2px;
 }
 .entry a {
-  color: #aeb7ff;
+  color: var(--accent);
   text-decoration: underline;
 }
 .composer {
   margin: 0 12px 12px;
-  border: 1px solid #42454c;
+  border: 1px solid var(--line);
   background: var(--field);
   border-radius: 8px;
   padding: 8px;
@@ -625,11 +626,11 @@ input[type="range"] {
 .modal {
   position: fixed;
   margin: auto;
-  background: #25262b;
-  border: 1px solid #454851;
+  background: var(--card);
+  border: 1px solid var(--line);
   border-radius: 10px;
   padding: 20px;
-  color: #e8eaf1;
+  color: var(--text);
   min-width: min(320px, 90vw);
   max-width: 90vw;
   max-height: 90vh;
@@ -667,9 +668,9 @@ input[type="range"] {
   bottom: 18px;
   left: 50%;
   transform: translateX(-50%);
-  background: #333640;
-  border: 1px solid #555967;
-  color: #f0f1f6;
+  background: var(--field);
+  border: 1px solid var(--line);
+  color: var(--text);
   padding: 8px 10px 8px 14px;
   border-radius: 7px;
   display: flex;

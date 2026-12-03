@@ -1,3 +1,4 @@
+import { explain } from "../model";
 import { invoke } from "@tauri-apps/api/core";
 export type AudioChoice = { mode: "none" | "exceptCall" | "apps"; pids: number[] };
 export type AudioSource = { pid: number; title: string };
@@ -33,10 +34,14 @@ export async function attachSound(stream: MediaStream, choice: AudioChoice, repo
       void (async () => {
         while (!stopped) {
           const data = await invoke<ArrayBuffer>("read_audio", {key});
-          if (!stopped && data.byteLength) node.port.postMessage(data, [data]);
+          if (!stopped && data.byteLength) {
+            node.port.postMessage(data, [data]);
+          }
         }
-      })().catch(() => {
-        if (!stopped) { report("O áudio da transmissão foi interrompido. Pare e escolha a fonte novamente."); stop(); }
+      })().catch(error => {
+        if (stopped) return;
+        stop();
+        report("Transmitindo somente a imagem. " + explain(error));
       });
       if (stopped) throw Error("Captura interrompida.");
     }

@@ -1,4 +1,4 @@
-// Process loopback stays in the desktop process. Only the selected trees
+// Process loopback runs in an isolated local worker. Only the selected trees
 // reach the WebView. No loopback data is written to disk.
 use std::{
     collections::HashMap,
@@ -8,7 +8,8 @@ use std::{
 use tauri::ipc::Response;
 use tokio::sync::{mpsc, oneshot};
 
-type Receiver = Arc<tokio::sync::Mutex<mpsc::Receiver<Vec<u8>>>>;
+type CaptureFrame = Result<Vec<u8>, String>;
+type Receiver = Arc<tokio::sync::Mutex<mpsc::Receiver<CaptureFrame>>>;
 #[derive(Default)]
 pub struct Audio(Mutex<HashMap<String, Receiver>>);
 impl Audio {
@@ -79,26 +80,36 @@ pub async fn open_audio(
     let _ = window;
     let (tx, rx) = mpsc::channel(6);
     let (ready, started) = oneshot::channel();
+    let receiver = Arc::new(tokio::sync::Mutex::new(rx));
     {
         let mut slots = state.0.lock().unwrap();
         if slots.contains_key(&key) || slots.len() >= 3 {
             return Err("Selecione até três aplicativos.".into());
         }
-        slots.insert(key.clone(), Arc::new(tokio::sync::Mutex::new(rx)));
+        slots.insert(key.clone(), receiver.clone());
     }
-    std::thread::spawn(move || {
-        #[cfg(windows)]
-        capture::run(root, pid.is_some(), tx, ready);
-        #[cfg(not(windows))]
+    #[cfg(windows)]
+    tauri::async_runtime::spawn(worker::receive(root, pid.is_some(), tx, ready));
+    #[cfg(not(windows))]
+    {
+        drop(tx);
+        let _ = ready.send(Err("A captura por aplicativo exige Windows.".to_string()));
+    }
+    let started = tokio::time::timeout(Duration::from_secs(8), started).await;
+    match started {
+        Ok(Ok(Ok(())))
+            if state
+                .0
+                .lock()
+                .unwrap()
+                .get(&key)
+                .is_some_and(|slot| Arc::ptr_eq(slot, &receiver)) =>
         {
-            drop(tx);
-            let _ = ready.send(Err("A captura por aplicativo exige Windows.".to_string()));
+            Ok(())
         }
-    });
-    match tokio::time::timeout(Duration::from_secs(8), started).await {
-        Ok(Ok(Ok(()))) => Ok(()),
+        Ok(Ok(Ok(()))) => Err("Captura encerrada.".into()),
         result => {
-            state.0.lock().unwrap().remove(&key);
+            remove_slot(&state, &key, &receiver);
             Err(match result {
                 Ok(Ok(Err(e))) => e,
                 _ => "O Windows não iniciou o áudio a tempo.".into(),
@@ -106,6 +117,19 @@ pub async fn open_audio(
         }
     }
 }
+fn remove_slot(state: &Audio, key: &str, receiver: &Receiver) {
+    let mut slots = state.0.lock().unwrap();
+    if slots
+        .get(key)
+        .is_some_and(|slot| Arc::ptr_eq(slot, receiver))
+    {
+        slots.remove(key);
+    }
+}
+
+#[cfg(windows)]
+pub(crate) mod worker;
+
 #[tauri::command]
 pub async fn read_audio(state: tauri::State<'_, Audio>, key: String) -> Result<Response, String> {
     let rx = state
@@ -117,7 +141,7 @@ pub async fn read_audio(state: tauri::State<'_, Audio>, key: String) -> Result<R
         .ok_or("Captura encerrada.")?;
     let mut rx = rx.lock().await;
     match tokio::time::timeout(Duration::from_millis(300), rx.recv()).await {
-        Ok(Some(data)) => Ok(Response::new(data)),
+        Ok(Some(frame)) => frame.map(Response::new),
         Ok(None) => Err("O Windows encerrou a captura de áudio.".into()),
         Err(_) => Ok(Response::new(Vec::new())),
     }
@@ -128,7 +152,7 @@ pub fn close_audio(state: tauri::State<'_, Audio>, key: String) {
 }
 
 #[cfg(windows)]
-mod capture {
+pub(crate) mod capture {
     use super::*;
     use std::{
         collections::BTreeMap,
@@ -141,7 +165,7 @@ mod capture {
             Media::Audio::*,
             System::{
                 Com::{
-                    CoInitializeEx, CoUninitialize, StructuredStorage::*, BLOB,
+                    CoInitializeEx, CoUninitialize, CoTaskMemAlloc, StructuredStorage::*, BLOB,
                     COINIT_MULTITHREADED,
                 },
                 Threading::{CreateEventW, WaitForSingleObject},
@@ -196,7 +220,7 @@ mod capture {
         }
     }
     unsafe fn activate(root: u32, include: bool) -> WinResult<IAudioClient> {
-        let mut params = AUDIOCLIENT_ACTIVATION_PARAMS {
+        let params = AUDIOCLIENT_ACTIVATION_PARAMS {
             ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
             Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
                 ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
@@ -209,14 +233,22 @@ mod capture {
                 },
             },
         };
+        // PROPVARIANT::drop calls PropVariantClear, which owns and frees VT_BLOB
+        // with the COM allocator. Never put a borrowed stack address in it.
+        let size = size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>();
+        let payload = CoTaskMemAlloc(size).cast::<AUDIOCLIENT_ACTIVATION_PARAMS>();
+        if payload.is_null() {
+            return Err(windows_core::Error::from_hresult(HRESULT(0x8007000Eu32 as i32)));
+        }
+        payload.write(params);
         let variant = PROPVARIANT {
             Anonymous: PROPVARIANT_0 {
                 Anonymous: ManuallyDrop::new(PROPVARIANT_0_0 {
                     vt: VT_BLOB,
                     Anonymous: PROPVARIANT_0_0_0 {
                         blob: BLOB {
-                            cbSize: size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
-                            pBlobData: (&mut params as *mut AUDIOCLIENT_ACTIVATION_PARAMS).cast(),
+                            cbSize: size as u32,
+                            pBlobData: payload.cast(),
                         },
                     },
                     ..Default::default()
@@ -239,11 +271,14 @@ mod capture {
         status.ok()?;
         object.ok_or_else(windows_core::Error::empty)?.cast()
     }
+    const MAX_BLOCK: usize = 1024 * 1024;
+
     unsafe fn stream(
         root: u32,
         include: bool,
-        tx: mpsc::Sender<Vec<u8>>,
-        ready: &mut Option<oneshot::Sender<Result<(), String>>>,
+        started: impl FnOnce() -> bool,
+        mut packet: impl FnMut(Vec<u8>) -> bool,
+        stopped: impl Fn() -> bool,
     ) -> WinResult<()> {
         let event = windows_core::Owned::new(CreateEventW(None, false, false, None)?);
         let client = activate(root, include)?;
@@ -269,19 +304,38 @@ mod capture {
         let reader: IAudioCaptureClient = client.GetService()?;
         client.SetEventHandle(*event)?;
         client.Start()?;
-        if ready.take().unwrap().send(Ok(())).is_err() {
-            return Ok(());
+        if !started() {
+            return client.Stop();
         }
-        while !tx.is_closed() {
+        while !stopped() {
             match WaitForSingleObject(*event, 150) {
                 WAIT_OBJECT_0 => {}
-                WAIT_TIMEOUT => continue,
+                WAIT_TIMEOUT => {
+                    if !packet(Vec::new()) {
+                        break;
+                    }
+                    continue;
+                }
                 _ => return Err(windows_core::Error::from_thread()),
             }
             let mut block = Vec::new();
-            while block.len() < 32768 && reader.GetNextPacketSize()? > 0 {
+            while let next @ 1.. = reader.GetNextPacketSize()? {
+                if next as usize > (MAX_BLOCK - block.len()) / 4 {
+                    if block.is_empty() {
+                        return Err(windows_core::Error::from_hresult(HRESULT(
+                            0x8007000Du32 as i32,
+                        )));
+                    }
+                    break;
+                }
                 let (mut data, mut frames, mut flags) = (std::ptr::null_mut(), 0, 0);
                 reader.GetBuffer(&mut data, &mut frames, &mut flags, None, None)?;
+                if frames != next {
+                    reader.ReleaseBuffer(frames)?;
+                    return Err(windows_core::Error::from_hresult(HRESULT(
+                        0x8007000Du32 as i32,
+                    )));
+                }
                 let bytes = frames as usize * 4;
                 if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || data.is_null() {
                     block.resize(block.len() + bytes, 0);
@@ -290,33 +344,32 @@ mod capture {
                 }
                 reader.ReleaseBuffer(frames)?;
             }
-            if !block.is_empty() {
-                let _ = tx.try_send(block);
+            if !packet(block) {
+                break;
             }
         }
         client.Stop()
     }
+    pub const PACKET_LIMIT: usize = MAX_BLOCK;
+
     pub fn run(
         root: u32,
         include: bool,
-        tx: mpsc::Sender<Vec<u8>>,
-        ready: oneshot::Sender<Result<(), String>>,
-    ) {
-        let mut ready = Some(ready);
-        let result = unsafe {
-            CoInitializeEx(None, COINIT_MULTITHREADED)
-                .ok()
-                .and_then(|_| {
-                    let result = stream(root, include, tx, &mut ready);
-                    CoUninitialize();
-                    result
-                })
-        };
-        if let (Err(error), Some(reply)) = (result, ready) {
-            let _ = reply.send(Err(format!(
-                "Captura isolada indisponível ({:08X}). Requer Windows build 20348 ou superior.",
-                error.code().0
-            )));
+        started: impl FnOnce() -> bool,
+        packet: impl FnMut(Vec<u8>) -> bool,
+        stopped: impl Fn() -> bool,
+    ) -> WinResult<()> {
+        unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+            let result = stream(root, include, started, packet, stopped);
+            CoUninitialize();
+            result
         }
+    }
+
+    pub fn error_message(code: i32) -> String {
+        format!(
+            "Captura isolada indisponível ({code:08X}). Requer Windows build 20348 ou superior."
+        )
     }
 }

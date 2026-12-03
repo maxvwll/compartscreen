@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ImagePlus } from "lucide-react";
 import { Profile, explain } from "../model";
 import { Modal, Avatar } from "./common";
@@ -52,6 +52,7 @@ export function ProfileModal({
   close: () => void;
   save: (p: Profile) => Promise<void>;
 }) {
+  const upload = useRef<HTMLInputElement>(null);
   const [draft, change] = useState(profile),
     [error, fail] = useState(""),
     [busy, lock] = useState(false);
@@ -73,11 +74,12 @@ export function ProfileModal({
       >
         <div className="profile-edit">
           <Avatar profile={draft} />
-          <label className="button">
+          <button type="button" disabled={busy} onClick={() => upload.current?.click()}>
             <ImagePlus size={15} />
             Trocar foto
+          </button>
             <input
-              className="sr-only"
+              ref={upload} hidden
               type="file"
               disabled={busy}
               accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
@@ -96,7 +98,6 @@ export function ProfileModal({
                 }
               }}
             />
-          </label>
         </div>
         <label>
           Apelido

@@ -4,11 +4,11 @@
 
 Aplicativo para Windows x64 com chamada de voz, compartilhamento de tela e chat em uma rede privada. Uma pessoa abre a conversa e envia o convite. Os participantes usam apelidos locais. O grupo pode reutilizar a rede Radmin que já usa para jogar.
 
-**[Como testar com amigos](docs/TESTAR.md)**
+**[Baixar para Windows x64](https://github.com/maxvwll/compartscreen/releases/tag/v1.0.4)** · **[Como testar com amigos](docs/TESTAR.md)**
 
 ## Primeira chamada
 
-1. Em **Releases**, abra **v1.0.3**. Todos devem usar a mesma versão. Quem prefere o portátil baixa **CompartScreen-1.0.3-Windows-x64-Portable.zip**, extrai a pasta inteira e abre **CompartScreen.exe**. Mantenha a DLL ao lado do executável. Quem prefere instalar baixa **CompartScreen-1.0.3-Windows-x64-Setup.exe**.
+1. Em **Releases**, abra **v1.0.4**. Todos devem usar a mesma versão. Quem prefere o portátil baixa **CompartScreen-1.0.4-Windows-x64-Portable.zip**, extrai a pasta inteira e abre **CompartScreen.exe**. Mantenha a DLL ao lado do executável. Quem prefere instalar baixa **CompartScreen-1.0.4-Windows-x64-Setup.exe**.
 2. Use Windows 10 ou 11 x64 com o runtime **WebView2 Evergreen**. O instalador pode baixar o runtime. A captura isolada de som tem um requisito adicional de versão do Windows. [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)
 3. **Anfitrião:** digite seu apelido, clique em **Criar conversa**, escolha a rede em comum e use **Copiar convite**. Envie o convite por mensagem privada. Mantenha o CompartScreen aberto durante a partida.
 4. **Amigo:** abra **Tenho um convite**, digite seu apelido, cole o convite completo e clique em **Conectar**.
@@ -39,17 +39,23 @@ Abra o jogo antes de abrir **Transmitir tela**. Escolha a qualidade e o **Som da
 
 Os dois modos com som usam o *process loopback* do Windows, disponível a partir da **build 20348**. Para consultar a compilação, execute `winver`. Em sistemas sem o recurso, o CompartScreen informa a falha e mantém somente o vídeo. Se o jogo abrir depois do seletor, use **Atualizar lista**. Para trocar as fontes no meio da sessão, pare e reinicie a transmissão. [Documentação da Microsoft](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/)
 
-Em **Opções de áudio**, **Suprimir ruído do microfone** liga ou desliga o processamento de voz do WebRTC. A preferência fica neste PC. O jogo segue em faixa separada. Para PTT, ative **Pressionar para falar** e segure **Ctrl+Shift+Espaço**. **Ctrl+Shift+M** alterna o mute. [Restrição noiseSuppression](https://developer.mozilla.org/en-US/docs/Web/API/MediaTrackConstraints/noiseSuppression)
+### Voz, atalhos e aparência
+
+Em **Configurações → Áudio**, escolha a entrada do microfone e a saída de som. Use fones para **Testar microfone** e comparar o retorno com e sem supressão de ruído. **Suprimir ruído do microfone** controla a preferência da chamada. A supressão usa o processamento do WebRTC e o som do jogo segue em outra faixa.
+
+Em **Atalhos**, configure mute, pressionar para falar (PTT) e parar a transmissão. Os padrões de mute e PTT são **Ctrl+Shift+M** e **Ctrl+Shift+Espaço**. Quando outro programa já usa uma combinação, o painel indica qual trocar. Em **Aparência**, escolha o tema e ative os efeitos da tela inicial. No Natal, um trenó atravessa a janela com a neve. A opção de movimento reduzido do sistema suspende a animação.
+
+Durante a transmissão, o CompartScreen mostra seu próprio indicador acima do vídeo. O seletor e o aviso flutuante do sistema são controlados pelo WebView2 e podem exibir `localhost`. Se o áudio isolado parar após o início, a imagem continua e o app informa a interrupção.
 
 ### Mensagens e anexos
 
-**Enter** envia, **Shift+Enter** cria uma linha e **Ctrl+V** cola um print. O clipe aceita arquivos de até **25 MiB**. Imagens compatíveis têm uma única miniatura. Clique nela para ampliar ou salvar. Clique fora da imagem, use o X ou pressione **Esc** para voltar. Outros arquivos têm um cartão para download.
+**Enter** envia, **Shift+Enter** cria uma linha e **Ctrl+V** abre a prévia de um print. Confirme em **Enviar anexo** ou cancele. O clipe aceita arquivos de até **25 MiB**. Imagens compatíveis têm uma única miniatura. Clique nela para ampliar ou salvar. Clique fora da imagem, use o X ou pressione **Esc** para voltar. Outros arquivos têm um cartão para download.
 
-O autor pode usar a lixeira **Apagar para todos** em texto, imagem ou arquivo. O anfitrião valida a autoria pela conexão. A remoção é enviada aos clientes conectados. Uma cópia já salva em disco permanece com o destinatário. O histórico é de sessão e cada cliente conserva até 120 entradas ou 64 MiB de anexos em memória.
+O autor pode usar a lixeira **Apagar para todos** em texto, imagem ou arquivo. Um clique pede confirmação. **Shift+clique** na lixeira apaga diretamente. O anfitrião valida a autoria pela conexão. A remoção é enviada aos clientes conectados. Uma cópia já salva em disco permanece com o destinatário. O histórico é de sessão e cada cliente conserva até 120 entradas ou 64 MiB de anexos em memória.
 
 ### Quantas pessoas podem entrar?
 
-A versão 1.0.3 aceita **16 pessoas incluindo o anfitrião**. A admissão da 17ª é recusada. Em um teste curto em loopback, 15 clientes trocaram voz em 105 pares e 14 receberam o vídeo de um transmissor. A mídia usa uma conexão WebRTC por par. Com 16 pessoas são até 120 pares e uma pessoa transmitindo pode enviar vídeo a 15 destinos. No preset Leve (540p30, teto de vídeo de 1,5 Mbit/s por par), isso representa até 22,5 Mbit/s de vídeo do transmissor, além de voz e tráfego de protocolo. A taxa real varia. Em um PC de 4 GB, comece com voz e chat e experimente uma única tela no modo Leve. Consulte o teste de capacidade e as medições pendentes em [Validação](docs/VALIDACAO.md).
+A versão 1.0.4 aceita **16 pessoas incluindo o anfitrião**. A admissão da 17ª é recusada. Em um teste curto da versão 1.0.3 em loopback, 15 clientes trocaram voz em 105 pares e 14 receberam o vídeo de um transmissor. A mídia usa uma conexão WebRTC por par. Com 16 pessoas são até 120 pares e uma pessoa transmitindo pode enviar vídeo a 15 destinos. No preset Leve (540p30, teto de vídeo de 1,5 Mbit/s por par), isso representa até 22,5 Mbit/s de vídeo do transmissor, além de voz e tráfego de protocolo. A taxa real varia. Em um PC de 4 GB, comece com voz e chat e experimente uma única tela no modo Leve. O [roteiro de teste](docs/TESTAR.md) inclui verificações em grupo e em PCs com 4 GB.
 
 ## Diagnóstico
 
@@ -90,7 +96,14 @@ Feche a execução de desenvolvimento antes de compilar. Em `desktop-app/`:
 cargo tauri build --bundles nsis
 ```
 
-O setup fica em `src-tauri/target/release/bundle/nsis/`. O workflow em `.github/workflows/windows.yml` executa os testes e o build de Windows ao enviar uma tag `v*`. Os pacotes de teste distribuídos aqui são x64 e não possuem assinatura Authenticode. [Guia de publicação](docs/PUBLICAR.md)
+O instalador fica em `desktop-app/src-tauri/target/release/bundle/nsis/`. Para montar também o portátil e o manifesto SHA-256 do mesmo build, volte à raiz e rode:
+
+```powershell
+cd ..
+.\scripts\package-windows.ps1
+```
+
+Os três arquivos ficam em `release-assets/`. Na aba **Actions**, o workflow **Windows** executa testes e monta os mesmos formatos em um runner Windows x64 a cada tag `v*`. O pacote 1.0.4 distribuído pelo projeto não tem assinatura Authenticode.
 
 ## Licença
 

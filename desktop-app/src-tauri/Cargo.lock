@@ -516,7 +516,7 @@ dependencies = [
 
 [[package]]
 name = "compartscreen"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "compartscreen-direct",
  "log",
@@ -541,7 +541,7 @@ dependencies = [
 
 [[package]]
 name = "compartscreen-direct"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "hex",

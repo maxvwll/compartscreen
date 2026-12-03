@@ -6,15 +6,16 @@ import { explain } from "../model";
 export function ShareSound({value, change}: {value: AudioChoice; change: (v: AudioChoice) => void}) {
   const [sources, setSources] = useState<AudioSource[]>([]);
   const [revision, refresh] = useState(0);
+  const [loading,setLoading] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     if (value.mode !== "apps") return;
     let current = true;
-    setError("");
+    setError(""); setLoading(true); setSources([]);
     invoke<AudioSource[]>("audio_sources").then(list => {
       if (!current) return;
       setSources(list);
-    }).catch(e => { if (current) setError(explain(e)); });
+    }).catch(e => { if (current) setError(explain(e)); }).finally(() => { if(current) setLoading(false); });
     return () => { current = false; };
   }, [value.mode, revision]);
   return <>
@@ -31,9 +32,10 @@ export function ShareSound({value, change}: {value: AudioChoice; change: (v: Aud
           onChange={e => change({...value, pids: e.target.checked ? [...value.pids, pid] : value.pids.filter(id => id !== pid)})} />
         {title}
       </label>)}
-      {!sources.length && <small>{error || "Abra a janela do jogo e atualize a lista."}</small>}
+      {loading && <div className="skeleton" role="status" aria-label="Carregando aplicativos"><i/><i/></div>}
+      {!loading && !sources.length && <small>{error || "Abra a janela do jogo e atualize a lista."}</small>}
       <button onClick={() => { change({...value, pids: []}); refresh(n => n+1); }}>Atualizar lista</button>
     </fieldset>}
-    <small>{value.mode === "exceptCall" ? "Inclui os demais aplicativos, inclusive outras chamadas e notificações." : value.mode === "apps" ? "Selecione o jogo para enviar seu som. O vídeo será escolhido na próxima janela." : "A chamada de voz continua independente."}</small>
+    <small>{value.mode === "exceptCall" ? "Inclui os demais aplicativos, inclusive outras chamadas e notificações. Se a captura de som falhar, a imagem continua." : value.mode === "apps" ? "Selecione o jogo para enviar seu som. O vídeo será escolhido na próxima janela." : "A chamada de voz continua independente."}</small>
   </>;
 }

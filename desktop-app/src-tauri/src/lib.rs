@@ -93,10 +93,17 @@ pub fn run() {
             network::close_session,
             network::send_event,
             desktop::settings,
+            desktop::set_hotkey,
             desktop::call_state,
             native::save_attachment,
             native::open_link
         ])
         .run(tauri::generate_context!())
         .expect("Falha ao iniciar o CompartScreen");
+}
+
+
+#[cfg(windows)]
+pub fn audio_worker() -> Option<i32> {
+    audio::worker::entry()
 }

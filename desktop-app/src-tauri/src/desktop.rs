@@ -11,6 +11,7 @@ use tauri::{
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 pub struct Local {
     db: Mutex<Connection>,
+    shortcuts: tokio::sync::Mutex<[String; 3]>,
     pub active: AtomicBool,
 }
 pub fn focus(app: &tauri::AppHandle) {
@@ -27,6 +28,7 @@ pub fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     db.execute_batch("PRAGMA journal_mode=WAL;CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY,ptt INTEGER NOT NULL DEFAULT 0,invite TEXT); INSERT OR IGNORE INTO settings(id) VALUES(1);CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,at TEXT DEFAULT CURRENT_TIMESTAMP,event TEXT NOT NULL);")?;
     app.manage(Local {
         db: Mutex::new(db),
+        shortcuts: Default::default(),
         active: AtomicBool::new(false),
     });
     app.manage(crate::network::Network::default());
@@ -47,24 +49,6 @@ pub fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             _ => {}
         })
         .build(app)?;
-    if let Err(e) = app
-        .global_shortcut()
-        .on_shortcut("Ctrl+Shift+M", |a, _, e| {
-            if e.state() == ShortcutState::Pressed {
-                let _ = a.emit("mic-toggle", ());
-            }
-        })
-    {
-        log::warn!("Mute indisponível: {e}");
-    }
-    if let Err(e) = app
-        .global_shortcut()
-        .on_shortcut("Ctrl+Shift+Space", |a, _, e| {
-            let _ = a.emit("mic-ptt", e.state() == ShortcutState::Pressed);
-        })
-    {
-        log::warn!("PTT indisponível: {e}");
-    }
     Ok(())
 }
 #[tauri::command]
@@ -97,5 +81,33 @@ pub fn call_state(local: tauri::State<'_, Local>, active: bool) -> Result<(), St
         .map_err(|e| e.to_string())?;
         log::info!("{ev}");
     }
+    Ok(())
+}
+
+
+#[tauri::command]
+pub async fn set_hotkey(app: tauri::AppHandle, local: tauri::State<'_, Local>, action: usize, shortcut: String) -> Result<(), String> {
+    let event = ["mic-toggle", "mic-ptt", "screen-stop"].get(action).ok_or("Atalho inválido.")?;
+    let mut keys = local.shortcuts.lock().await;
+    let old = &keys[action];
+    if old == &shortcut { return Ok(()); }
+    let global = app.global_shortcut();
+    if !shortcut.is_empty() {
+        global.on_shortcut(shortcut.as_str(), move |a, _, e| {
+            let pressed = e.state() == ShortcutState::Pressed;
+            if action == 1 {
+                let _ = a.emit(*event, pressed);
+            } else if pressed {
+                let _ = a.emit(*event, ());
+            }
+        }).map_err(|_| "O Windows não liberou essa combinação. Escolha outro atalho.".to_owned())?;
+    }
+    if !old.is_empty() {
+        if let Err(e) = global.unregister(old.as_str()) {
+            if !shortcut.is_empty() { let _ = global.unregister(shortcut.as_str()); }
+            return Err(e.to_string());
+        }
+    }
+    keys[action] = shortcut;
     Ok(())
 }
